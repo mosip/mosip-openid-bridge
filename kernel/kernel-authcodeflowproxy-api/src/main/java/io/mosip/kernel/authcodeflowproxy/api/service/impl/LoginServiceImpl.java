@@ -365,6 +365,11 @@ public class LoginServiceImpl implements LoginServiceV2 {
 
 	@Override
 	public String logoutUser(String token,String redirectURI) {
+		return logoutUser(token, redirectURI, null);
+	}
+
+	@Override
+	public String logoutUser(String token, String redirectURI, String idToken) {
 		if (EmptyCheckUtils.isNullEmpty(token)) {
 			throw new AuthenticationServiceException(Errors.INVALID_TOKEN.getErrorMessage());
 		}
@@ -382,6 +387,12 @@ public class LoginServiceImpl implements LoginServiceV2 {
 		} catch (UnsupportedEncodingException e) {
 			throw new ServiceException(Errors.UNSUPPORTED_ENCODING_EXCEPTION.getErrorCode(),
 					Errors.UNSUPPORTED_ENCODING_EXCEPTION.getErrorMessage() + Constants.WHITESPACE + e.getMessage(), e);
+		}
+		// Keycloak 18 and later reject a post logout redirect that has neither of these
+		if (EmptyCheckUtils.isNullEmpty(idToken)) {
+			uriComponentsBuilder.queryParam(Constants.CLIENT_ID, clientID);
+		} else {
+			uriComponentsBuilder.queryParam(Constants.ID_TOKEN_HINT, idToken);
 		}
 		return uriComponentsBuilder.build().toString();
 	}

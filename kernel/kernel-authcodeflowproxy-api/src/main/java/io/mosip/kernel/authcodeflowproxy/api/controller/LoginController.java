@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.WebUtils;
 
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -219,7 +220,7 @@ public class LoginController {
 	@ResponseFilter
 	@GetMapping(value = "/logout/user")
 	public void logoutUser(
-			@CookieValue(value = "Authorization", required = false) String token,@RequestParam(name = "redirecturi", required = true) String redirectURI, HttpServletResponse res) throws IOException {
+			@CookieValue(value = "Authorization", required = false) String token,@RequestParam(name = "redirecturi", required = true) String redirectURI, HttpServletRequest req, HttpServletResponse res) throws IOException {
 		String redirectURL = new String(Base64.decodeBase64(redirectURI));
 		if(!matchesAllowedUrls(redirectURL)) {
 			redirectURL = redirectURL.replaceAll("[\n\r]", " ");
@@ -230,7 +231,7 @@ public class LoginController {
 		if(offlineLogout) {
 		   uri = loginService.logoutUser(token,redirectURI);
 		} else {
-		   uri = loginService.logoutUser(token,redirectURL);
+		   uri = loginService.logoutUser(token, redirectURL, getIdToken(req));
 		}	
 		if(offlineLogout) {
 			Cookie cookie = loginService.createExpiringCookie();
@@ -248,6 +249,11 @@ public class LoginController {
 		
 		res.setStatus(302);
 		res.sendRedirect(uri);
+	}
+
+	private String getIdToken(HttpServletRequest req) {
+		Cookie idTokenCookie = WebUtils.getCookie(req, this.environment.getProperty(IDTOKEN, ID_TOKEN));
+		return idTokenCookie == null ? null : idTokenCookie.getValue();
 	}
 
 }

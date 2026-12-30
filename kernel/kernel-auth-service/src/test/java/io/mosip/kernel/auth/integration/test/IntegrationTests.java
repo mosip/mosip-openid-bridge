@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,12 +37,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.test.web.servlet.ResultActions;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.mosip.kernel.auth.defaultimpl.config.MosipEnvironment;
 import io.mosip.kernel.auth.defaultimpl.constant.AuthConstant;
-import io.mosip.kernel.auth.defaultimpl.constant.KeycloakConstants;
 import io.mosip.kernel.auth.defaultimpl.dto.AccessTokenResponse;
 import io.mosip.kernel.auth.defaultimpl.dto.otp.OtpValidatorResponseDto;
 import io.mosip.kernel.auth.defaultimpl.dto.otp.email.OTPEmailTemplate;
@@ -1234,101 +1235,118 @@ public class IntegrationTests {
 				.andExpect(status().isInternalServerError());
 	}
 
+	private static final String LOGOUT_ACCESS_TOKEN = "eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJzNmYxcDYwYWVDTTBrNy1NaW9sN0Zib2FTdXlRYm95UC03S1RUTmVWLWZNIn0.eyJqdGkiOiJmYTU4Y2NjMC00ZDRiLTQ2ZjAtYjgwOC0yMWI4ZTdhNmMxNDMiLCJleHAiOjE2NDAxODc3MTksIm5iZiI6MCwiaWF0IjoxNjQwMTUxNzE5LCJpc3MiOiJodHRwczovL2Rldi5tb3NpcC5uZXQva2V5Y2xvYWsvYXV0aC9yZWFsbXMvbW9zaXAiLCJhdWQiOiJhY2NvdW50Iiwic3ViIjoiOWRiZTE0MDEtNTQ1NC00OTlhLTlhMWItNzVhZTY4M2Q0MjZhIiwidHlwIjoiQmVhcmVyIiwiYXpwIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwiYXV0aF90aW1lIjowLCJzZXNzaW9uX3N0YXRlIjoiY2QwYjU5NjEtOTYzMi00NmE0LWIzMzgtODc4MWEzNDVmMTZiIiwiYWNyIjoiMSIsImFsbG93ZWQtb3JpZ2lucyI6WyJodHRwczovL2Rldi5tb3NpcC5uZXQiXSwicmVhbG1fYWNjZXNzIjp7InJvbGVzIjpbIkNSRURFTlRJQUxfUkVRVUVTVCIsIlJFU0lERU5UIiwib2ZmbGluZV9hY2Nlc3MiLCJQQVJUTkVSX0FETUlOIiwidW1hX2F1dGhvcml6YXRpb24iXX0sInJlc291cmNlX2FjY2VzcyI6eyJtb3NpcC1yZXNpZGVudC1jbGllbnQiOnsicm9sZXMiOlsidW1hX3Byb3RlY3Rpb24iXX0sImFjY291bnQiOnsicm9sZXMiOlsibWFuYWdlLWFjY291bnQiLCJtYW5hZ2UtYWNjb3VudC1saW5rcyIsInZpZXctcHJvZmlsZSJdfX0sInNjb3BlIjoicHJvZmlsZSBlbWFpbCIsImNsaWVudEhvc3QiOiIxMC4yNDQuNS4xNDgiLCJlbWFpbF92ZXJpZmllZCI6ZmFsc2UsImNsaWVudElkIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2VydmljZS1hY2NvdW50LW1vc2lwLXJlc2lkZW50LWNsaWVudCIsImNsaWVudEFkZHJlc3MiOiIxMC4yNDQuNS4xNDgifQ.xZq1m3mBTEvFDENKFOI59QsSl3sd_TSDNbhTAOq4x_x_4voPc4hh08gIxUdsVHfXY4T0P8DdZ1xNt8xd1VWc33Hc4b_3kK7ksGY4wwqtb0-pDLQGajCGuG6vebC1rYcjsGRbJ1Gnrj_F2RNY4Ky6Nq5SAJ1Lh_NVKNKFghAXb3YrlmqlmCB1fCltC4XBqNnF5_k4uzLCu_Wr0lt_M87X97DktaRGLOD2_HY1Ire9YPsWkoO8y7X_DRCY59yQDVgYs2nAiR6Am-c55Q0fEQ0HuB4IJHlhtMHm27dXPdOEhFhR8ZPOyeO6ZIcIm0ZTDjusrruqWy2_yO5fe3XIHkCOAw";
+
+	private static final String LOGOUT_SESSION_ID = "cd0b5961-9632-46a4-b338-8781a345f16b";
+
+	private String logoutUserInfoUrl() {
+		return keycloakBaseURL + "/auth/realms/mosip/protocol/openid-connect/userinfo";
+	}
+
+	private String logoutSessionUrl(String sessionId) {
+		return keycloakBaseUrl.replace("{realmId}", "mosip") + "/sessions/" + sessionId;
+	}
+
+	private void logoutUserInfoAccepts() {
+		when(authRestTemplate.exchange(Mockito.eq(logoutUserInfoUrl()), Mockito.eq(HttpMethod.GET), Mockito.any(),
+				Mockito.eq(String.class))).thenReturn(ResponseEntity.ok(""));
+	}
+
+	private void verifyNoSessionEnded() {
+		Mockito.verify(keycloakRestTemplate, Mockito.never()).exchange(Mockito.anyString(),
+				Mockito.eq(HttpMethod.DELETE), Mockito.any(), Mockito.eq(String.class));
+	}
+
+	private String logoutTokenWith(String issuer, String sessionId) throws Exception {
+		Map<String, Object> claims = new HashMap<>();
+		claims.put("iss", issuer);
+		claims.put("sid", sessionId);
+		claims.put("realm_access", Map.of("roles", List.of("RESIDENT")));
+		Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+		return encoder.encodeToString("{\"alg\":\"RS256\",\"typ\":\"JWT\"}".getBytes()) + "."
+				+ encoder.encodeToString(objectMapper.writeValueAsBytes(claims)) + ".signature";
+	}
+
+
+	private ResultActions logout(String token) throws Exception {
+		return mockMvc.perform(delete("/logout/user").contentType(MediaType.APPLICATION_JSON)
+				.cookie(new Cookie("Authorization", token)));
+	}
+
 	@Test
 	public void logoutTest() throws Exception {
-		ResponseWrapper<MosipUserDto> responseWrapper = new ResponseWrapper<MosipUserDto>();
-		MosipUserDto mosipUserDto = new MosipUserDto();
-		mosipUserDto.setUserId("mock-user");
-		mosipUserDto.setMail("mock-user@mosip.io");
-		mosipUserDto.setMobile("9999999999");
-		mosipUserDto.setRole("MOCK-ROLE");
-		responseWrapper.setResponse(mosipUserDto);
+		logoutUserInfoAccepts();
+		when(keycloakRestTemplate.exchange(Mockito.eq(logoutSessionUrl(LOGOUT_SESSION_ID)),
+				Mockito.eq(HttpMethod.DELETE), Mockito.any(), Mockito.eq(String.class)))
+						.thenReturn(ResponseEntity.noContent().build());
 
-		String mockToken = "eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJzNmYxcDYwYWVDTTBrNy1NaW9sN0Zib2FTdXlRYm95UC03S1RUTmVWLWZNIn0.eyJqdGkiOiJmYTU4Y2NjMC00ZDRiLTQ2ZjAtYjgwOC0yMWI4ZTdhNmMxNDMiLCJleHAiOjE2NDAxODc3MTksIm5iZiI6MCwiaWF0IjoxNjQwMTUxNzE5LCJpc3MiOiJodHRwczovL2Rldi5tb3NpcC5uZXQva2V5Y2xvYWsvYXV0aC9yZWFsbXMvbW9zaXAiLCJhdWQiOiJhY2NvdW50Iiwic3ViIjoiOWRiZTE0MDEtNTQ1NC00OTlhLTlhMWItNzVhZTY4M2Q0MjZhIiwidHlwIjoiQmVhcmVyIiwiYXpwIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwiYXV0aF90aW1lIjowLCJzZXNzaW9uX3N0YXRlIjoiY2QwYjU5NjEtOTYzMi00NmE0LWIzMzgtODc4MWEzNDVmMTZiIiwiYWNyIjoiMSIsImFsbG93ZWQtb3JpZ2lucyI6WyJodHRwczovL2Rldi5tb3NpcC5uZXQiXSwicmVhbG1fYWNjZXNzIjp7InJvbGVzIjpbIkNSRURFTlRJQUxfUkVRVUVTVCIsIlJFU0lERU5UIiwib2ZmbGluZV9hY2Nlc3MiLCJQQVJUTkVSX0FETUlOIiwidW1hX2F1dGhvcml6YXRpb24iXX0sInJlc291cmNlX2FjY2VzcyI6eyJtb3NpcC1yZXNpZGVudC1jbGllbnQiOnsicm9sZXMiOlsidW1hX3Byb3RlY3Rpb24iXX0sImFjY291bnQiOnsicm9sZXMiOlsibWFuYWdlLWFjY291bnQiLCJtYW5hZ2UtYWNjb3VudC1saW5rcyIsInZpZXctcHJvZmlsZSJdfX0sInNjb3BlIjoicHJvZmlsZSBlbWFpbCIsImNsaWVudEhvc3QiOiIxMC4yNDQuNS4xNDgiLCJlbWFpbF92ZXJpZmllZCI6ZmFsc2UsImNsaWVudElkIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2VydmljZS1hY2NvdW50LW1vc2lwLXJlc2lkZW50LWNsaWVudCIsImNsaWVudEFkZHJlc3MiOiIxMC4yNDQuNS4xNDgifQ.xZq1m3mBTEvFDENKFOI59QsSl3sd_TSDNbhTAOq4x_x_4voPc4hh08gIxUdsVHfXY4T0P8DdZ1xNt8xd1VWc33Hc4b_3kK7ksGY4wwqtb0-pDLQGajCGuG6vebC1rYcjsGRbJ1Gnrj_F2RNY4Ky6Nq5SAJ1Lh_NVKNKFghAXb3YrlmqlmCB1fCltC4XBqNnF5_k4uzLCu_Wr0lt_M87X97DktaRGLOD2_HY1Ire9YPsWkoO8y7X_DRCY59yQDVgYs2nAiR6Am-c55Q0fEQ0HuB4IJHlhtMHm27dXPdOEhFhR8ZPOyeO6ZIcIm0ZTDjusrruqWy2_yO5fe3XIHkCOAw";
-		StringBuilder urlBuilder = new StringBuilder().append("https://dev.mosip.net/keycloak/auth/realms/mosip")
-				.append("/protocol/openid-connect/logout");
-		UriComponentsBuilder uriComponentsBuilder = UriComponentsBuilder.fromUriString(urlBuilder.toString())
-				.queryParam(KeycloakConstants.ID_TOKEN_HINT, mockToken);
+		logout(LOGOUT_ACCESS_TOKEN).andExpect(status().isOk()).andExpect(jsonPath("$.response.status", is("Success")));
 
-		when(authRestTemplate.getForEntity(Mockito.eq(uriComponentsBuilder.toUriString()), Mockito.eq(String.class)))
-				.thenReturn(ResponseEntity.ok(""));
-
-		Cookie cookie = new Cookie("Authorization", mockToken);
-		mockMvc.perform(delete("/logout/user").contentType(MediaType.APPLICATION_JSON).cookie(cookie))
-				.andExpect(status().isOk()).andExpect(jsonPath("$.response.status", is("Success")));
+		Mockito.verify(keycloakRestTemplate).exchange(Mockito.eq(logoutSessionUrl(LOGOUT_SESSION_ID)),
+				Mockito.eq(HttpMethod.DELETE), Mockito.any(), Mockito.eq(String.class));
 	}
-	
+
+	@Test
+	public void logoutUsesSidClaimTest() throws Exception {
+		logoutUserInfoAccepts();
+		when(keycloakRestTemplate.exchange(Mockito.eq(logoutSessionUrl("session-1")), Mockito.eq(HttpMethod.DELETE),
+				Mockito.any(), Mockito.eq(String.class))).thenReturn(ResponseEntity.noContent().build());
+
+		logout(logoutTokenWith("https://dev.mosip.net/keycloak/auth/realms/mosip", "session-1"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.response.status", is("Success")));
+
+		Mockito.verify(keycloakRestTemplate).exchange(Mockito.eq(logoutSessionUrl("session-1")),
+				Mockito.eq(HttpMethod.DELETE), Mockito.any(), Mockito.eq(String.class));
+	}
+
 	@Test
 	public void logoutEmptyTokenTest() throws Exception {
-		ResponseWrapper<MosipUserDto> responseWrapper = new ResponseWrapper<MosipUserDto>();
-		MosipUserDto mosipUserDto = new MosipUserDto();
-		mosipUserDto.setUserId("mock-user");
-		mosipUserDto.setMail("mock-user@mosip.io");
-		mosipUserDto.setMobile("9999999999");
-		mosipUserDto.setRole("MOCK-ROLE");
-		responseWrapper.setResponse(mosipUserDto);
-
-		String mockToken = "eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJzNmYxcDYwYWVDTTBrNy1NaW9sN0Zib2FTdXlRYm95UC03S1RUTmVWLWZNIn0.eyJqdGkiOiJmYTU4Y2NjMC00ZDRiLTQ2ZjAtYjgwOC0yMWI4ZTdhNmMxNDMiLCJleHAiOjE2NDAxODc3MTksIm5iZiI6MCwiaWF0IjoxNjQwMTUxNzE5LCJpc3MiOiJodHRwczovL2Rldi5tb3NpcC5uZXQva2V5Y2xvYWsvYXV0aC9yZWFsbXMvbW9zaXAiLCJhdWQiOiJhY2NvdW50Iiwic3ViIjoiOWRiZTE0MDEtNTQ1NC00OTlhLTlhMWItNzVhZTY4M2Q0MjZhIiwidHlwIjoiQmVhcmVyIiwiYXpwIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwiYXV0aF90aW1lIjowLCJzZXNzaW9uX3N0YXRlIjoiY2QwYjU5NjEtOTYzMi00NmE0LWIzMzgtODc4MWEzNDVmMTZiIiwiYWNyIjoiMSIsImFsbG93ZWQtb3JpZ2lucyI6WyJodHRwczovL2Rldi5tb3NpcC5uZXQiXSwicmVhbG1fYWNjZXNzIjp7InJvbGVzIjpbIkNSRURFTlRJQUxfUkVRVUVTVCIsIlJFU0lERU5UIiwib2ZmbGluZV9hY2Nlc3MiLCJQQVJUTkVSX0FETUlOIiwidW1hX2F1dGhvcml6YXRpb24iXX0sInJlc291cmNlX2FjY2VzcyI6eyJtb3NpcC1yZXNpZGVudC1jbGllbnQiOnsicm9sZXMiOlsidW1hX3Byb3RlY3Rpb24iXX0sImFjY291bnQiOnsicm9sZXMiOlsibWFuYWdlLWFjY291bnQiLCJtYW5hZ2UtYWNjb3VudC1saW5rcyIsInZpZXctcHJvZmlsZSJdfX0sInNjb3BlIjoicHJvZmlsZSBlbWFpbCIsImNsaWVudEhvc3QiOiIxMC4yNDQuNS4xNDgiLCJlbWFpbF92ZXJpZmllZCI6ZmFsc2UsImNsaWVudElkIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2VydmljZS1hY2NvdW50LW1vc2lwLXJlc2lkZW50LWNsaWVudCIsImNsaWVudEFkZHJlc3MiOiIxMC4yNDQuNS4xNDgifQ.xZq1m3mBTEvFDENKFOI59QsSl3sd_TSDNbhTAOq4x_x_4voPc4hh08gIxUdsVHfXY4T0P8DdZ1xNt8xd1VWc33Hc4b_3kK7ksGY4wwqtb0-pDLQGajCGuG6vebC1rYcjsGRbJ1Gnrj_F2RNY4Ky6Nq5SAJ1Lh_NVKNKFghAXb3YrlmqlmCB1fCltC4XBqNnF5_k4uzLCu_Wr0lt_M87X97DktaRGLOD2_HY1Ire9YPsWkoO8y7X_DRCY59yQDVgYs2nAiR6Am-c55Q0fEQ0HuB4IJHlhtMHm27dXPdOEhFhR8ZPOyeO6ZIcIm0ZTDjusrruqWy2_yO5fe3XIHkCOAw";
-		StringBuilder urlBuilder = new StringBuilder().append("https://dev.mosip.net/keycloak/auth/realms/mosip")
-				.append("/protocol/openid-connect/logout");
-		UriComponentsBuilder uriComponentsBuilder = UriComponentsBuilder.fromUriString(urlBuilder.toString())
-				.queryParam(KeycloakConstants.ID_TOKEN_HINT, mockToken);
-
-		when(authRestTemplate.getForEntity(Mockito.eq(uriComponentsBuilder.toUriString()), Mockito.eq(String.class)))
-				.thenReturn(ResponseEntity.ok(""));
-
-		Cookie cookie = new Cookie("Authorization", mockToken);
 		mockMvc.perform(delete("/logout/user").contentType(MediaType.APPLICATION_JSON))
 				.andExpect(status().isInternalServerError()).andExpect(jsonPath("$.errors[0].errorCode", is("500")));
 	}
-	
+
 	@Test
-	public void logoutFailedTest() throws Exception {
-		ResponseWrapper<MosipUserDto> responseWrapper = new ResponseWrapper<MosipUserDto>();
-		MosipUserDto mosipUserDto = new MosipUserDto();
-		mosipUserDto.setUserId("mock-user");
-		mosipUserDto.setMail("mock-user@mosip.io");
-		mosipUserDto.setMobile("9999999999");
-		mosipUserDto.setRole("MOCK-ROLE");
-		responseWrapper.setResponse(mosipUserDto);
+	public void logoutRejectedTokenTest() throws Exception {
+		String resp = "{\"error\": \"invalid_token\", \"error_description\": \"Token verification failed\"}";
+		when(authRestTemplate.exchange(Mockito.eq(logoutUserInfoUrl()), Mockito.eq(HttpMethod.GET), Mockito.any(),
+				Mockito.eq(String.class))).thenThrow(new HttpClientErrorException(HttpStatus.UNAUTHORIZED, "401",
+						resp.getBytes(), Charset.defaultCharset()));
 
-		String mockToken = "eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJzNmYxcDYwYWVDTTBrNy1NaW9sN0Zib2FTdXlRYm95UC03S1RUTmVWLWZNIn0.eyJqdGkiOiJmYTU4Y2NjMC00ZDRiLTQ2ZjAtYjgwOC0yMWI4ZTdhNmMxNDMiLCJleHAiOjE2NDAxODc3MTksIm5iZiI6MCwiaWF0IjoxNjQwMTUxNzE5LCJpc3MiOiJodHRwczovL2Rldi5tb3NpcC5uZXQva2V5Y2xvYWsvYXV0aC9yZWFsbXMvbW9zaXAiLCJhdWQiOiJhY2NvdW50Iiwic3ViIjoiOWRiZTE0MDEtNTQ1NC00OTlhLTlhMWItNzVhZTY4M2Q0MjZhIiwidHlwIjoiQmVhcmVyIiwiYXpwIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwiYXV0aF90aW1lIjowLCJzZXNzaW9uX3N0YXRlIjoiY2QwYjU5NjEtOTYzMi00NmE0LWIzMzgtODc4MWEzNDVmMTZiIiwiYWNyIjoiMSIsImFsbG93ZWQtb3JpZ2lucyI6WyJodHRwczovL2Rldi5tb3NpcC5uZXQiXSwicmVhbG1fYWNjZXNzIjp7InJvbGVzIjpbIkNSRURFTlRJQUxfUkVRVUVTVCIsIlJFU0lERU5UIiwib2ZmbGluZV9hY2Nlc3MiLCJQQVJUTkVSX0FETUlOIiwidW1hX2F1dGhvcml6YXRpb24iXX0sInJlc291cmNlX2FjY2VzcyI6eyJtb3NpcC1yZXNpZGVudC1jbGllbnQiOnsicm9sZXMiOlsidW1hX3Byb3RlY3Rpb24iXX0sImFjY291bnQiOnsicm9sZXMiOlsibWFuYWdlLWFjY291bnQiLCJtYW5hZ2UtYWNjb3VudC1saW5rcyIsInZpZXctcHJvZmlsZSJdfX0sInNjb3BlIjoicHJvZmlsZSBlbWFpbCIsImNsaWVudEhvc3QiOiIxMC4yNDQuNS4xNDgiLCJlbWFpbF92ZXJpZmllZCI6ZmFsc2UsImNsaWVudElkIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2VydmljZS1hY2NvdW50LW1vc2lwLXJlc2lkZW50LWNsaWVudCIsImNsaWVudEFkZHJlc3MiOiIxMC4yNDQuNS4xNDgifQ.xZq1m3mBTEvFDENKFOI59QsSl3sd_TSDNbhTAOq4x_x_4voPc4hh08gIxUdsVHfXY4T0P8DdZ1xNt8xd1VWc33Hc4b_3kK7ksGY4wwqtb0-pDLQGajCGuG6vebC1rYcjsGRbJ1Gnrj_F2RNY4Ky6Nq5SAJ1Lh_NVKNKFghAXb3YrlmqlmCB1fCltC4XBqNnF5_k4uzLCu_Wr0lt_M87X97DktaRGLOD2_HY1Ire9YPsWkoO8y7X_DRCY59yQDVgYs2nAiR6Am-c55Q0fEQ0HuB4IJHlhtMHm27dXPdOEhFhR8ZPOyeO6ZIcIm0ZTDjusrruqWy2_yO5fe3XIHkCOAw";
-		StringBuilder urlBuilder = new StringBuilder().append("https://dev.mosip.net/keycloak/auth/realms/mosip")
-				.append("/protocol/openid-connect/logout");
-		UriComponentsBuilder uriComponentsBuilder = UriComponentsBuilder.fromUriString(urlBuilder.toString())
-				.queryParam(KeycloakConstants.ID_TOKEN_HINT, mockToken);
+		logout(LOGOUT_ACCESS_TOKEN).andExpect(jsonPath("$.errors[0]").exists());
 
-		when(authRestTemplate.getForEntity(Mockito.eq(uriComponentsBuilder.toUriString()), Mockito.eq(String.class)))
-				.thenReturn(ResponseEntity.notFound().build());
-
-		Cookie cookie = new Cookie("Authorization", mockToken);
-		mockMvc.perform(delete("/logout/user").contentType(MediaType.APPLICATION_JSON).cookie(cookie))
-				.andExpect(status().isOk()).andExpect(jsonPath("$.response.status", is("Failed")));
+		verifyNoSessionEnded();
 	}
-	
+
+	@Test
+	public void logoutTokenWithoutSessionTest() throws Exception {
+		logout(logoutTokenWith("https://dev.mosip.net/keycloak/auth/realms/mosip", null))
+				.andExpect(jsonPath("$.errors[0].errorCode", is("KER-ATH-401")));
+
+		verifyNoSessionEnded();
+	}
+
+	@Test
+	public void logoutUnsafeSessionTest() throws Exception {
+		for (String sessionId : List.of("a/b", "a?b", "..", ""))
+			logout(logoutTokenWith("https://dev.mosip.net/keycloak/auth/realms/mosip", sessionId))
+					.andExpect(jsonPath("$.errors[0].errorCode", is("KER-ATH-401")));
+
+		Mockito.verifyNoInteractions(authRestTemplate);
+		verifyNoSessionEnded();
+	}
+
 	@Test
 	public void logoutRestExceptionTest() throws Exception {
-		ResponseWrapper<MosipUserDto> responseWrapper = new ResponseWrapper<MosipUserDto>();
-		MosipUserDto mosipUserDto = new MosipUserDto();
-		mosipUserDto.setUserId("mock-user");
-		mosipUserDto.setMail("mock-user@mosip.io");
-		mosipUserDto.setMobile("9999999999");
-		mosipUserDto.setRole("MOCK-ROLE");
-		responseWrapper.setResponse(mosipUserDto);
+		logoutUserInfoAccepts();
+		when(keycloakRestTemplate.exchange(Mockito.eq(logoutSessionUrl(LOGOUT_SESSION_ID)),
+				Mockito.eq(HttpMethod.DELETE), Mockito.any(), Mockito.eq(String.class)))
+						.thenThrow(new HttpClientErrorException(HttpStatus.NOT_FOUND, "404", "not found".getBytes(),
+								Charset.defaultCharset()));
 
-		String mockToken = "eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJzNmYxcDYwYWVDTTBrNy1NaW9sN0Zib2FTdXlRYm95UC03S1RUTmVWLWZNIn0.eyJqdGkiOiJmYTU4Y2NjMC00ZDRiLTQ2ZjAtYjgwOC0yMWI4ZTdhNmMxNDMiLCJleHAiOjE2NDAxODc3MTksIm5iZiI6MCwiaWF0IjoxNjQwMTUxNzE5LCJpc3MiOiJodHRwczovL2Rldi5tb3NpcC5uZXQva2V5Y2xvYWsvYXV0aC9yZWFsbXMvbW9zaXAiLCJhdWQiOiJhY2NvdW50Iiwic3ViIjoiOWRiZTE0MDEtNTQ1NC00OTlhLTlhMWItNzVhZTY4M2Q0MjZhIiwidHlwIjoiQmVhcmVyIiwiYXpwIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwiYXV0aF90aW1lIjowLCJzZXNzaW9uX3N0YXRlIjoiY2QwYjU5NjEtOTYzMi00NmE0LWIzMzgtODc4MWEzNDVmMTZiIiwiYWNyIjoiMSIsImFsbG93ZWQtb3JpZ2lucyI6WyJodHRwczovL2Rldi5tb3NpcC5uZXQiXSwicmVhbG1fYWNjZXNzIjp7InJvbGVzIjpbIkNSRURFTlRJQUxfUkVRVUVTVCIsIlJFU0lERU5UIiwib2ZmbGluZV9hY2Nlc3MiLCJQQVJUTkVSX0FETUlOIiwidW1hX2F1dGhvcml6YXRpb24iXX0sInJlc291cmNlX2FjY2VzcyI6eyJtb3NpcC1yZXNpZGVudC1jbGllbnQiOnsicm9sZXMiOlsidW1hX3Byb3RlY3Rpb24iXX0sImFjY291bnQiOnsicm9sZXMiOlsibWFuYWdlLWFjY291bnQiLCJtYW5hZ2UtYWNjb3VudC1saW5rcyIsInZpZXctcHJvZmlsZSJdfX0sInNjb3BlIjoicHJvZmlsZSBlbWFpbCIsImNsaWVudEhvc3QiOiIxMC4yNDQuNS4xNDgiLCJlbWFpbF92ZXJpZmllZCI6ZmFsc2UsImNsaWVudElkIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2VydmljZS1hY2NvdW50LW1vc2lwLXJlc2lkZW50LWNsaWVudCIsImNsaWVudEFkZHJlc3MiOiIxMC4yNDQuNS4xNDgifQ.xZq1m3mBTEvFDENKFOI59QsSl3sd_TSDNbhTAOq4x_x_4voPc4hh08gIxUdsVHfXY4T0P8DdZ1xNt8xd1VWc33Hc4b_3kK7ksGY4wwqtb0-pDLQGajCGuG6vebC1rYcjsGRbJ1Gnrj_F2RNY4Ky6Nq5SAJ1Lh_NVKNKFghAXb3YrlmqlmCB1fCltC4XBqNnF5_k4uzLCu_Wr0lt_M87X97DktaRGLOD2_HY1Ire9YPsWkoO8y7X_DRCY59yQDVgYs2nAiR6Am-c55Q0fEQ0HuB4IJHlhtMHm27dXPdOEhFhR8ZPOyeO6ZIcIm0ZTDjusrruqWy2_yO5fe3XIHkCOAw";
-		StringBuilder urlBuilder = new StringBuilder().append("https://dev.mosip.net/keycloak/auth/realms/mosip")
-				.append("/protocol/openid-connect/logout");
-		UriComponentsBuilder uriComponentsBuilder = UriComponentsBuilder.fromUriString(urlBuilder.toString())
-				.queryParam(KeycloakConstants.ID_TOKEN_HINT, mockToken);
-		when(authRestTemplate.getForEntity(Mockito.eq(uriComponentsBuilder.toUriString()), Mockito.eq(String.class)))
-		.thenThrow(new HttpClientErrorException(HttpStatus.NOT_FOUND, "404","not found".getBytes(),
-				Charset.defaultCharset()));
-
-		Cookie cookie = new Cookie("Authorization", mockToken);
-		mockMvc.perform(delete("/logout/user").contentType(MediaType.APPLICATION_JSON).cookie(cookie))
-				.andExpect(status().isOk()).andExpect(jsonPath("$.errors[0].errorCode", is("KER-ATH-025")));
+		logout(LOGOUT_ACCESS_TOKEN).andExpect(status().isOk()).andExpect(jsonPath("$.errors[0]").exists())
+				.andExpect(jsonPath("$.response").doesNotExist());
 	}
+
 
 	/*
 	 * @Test public void authenticateUserTest() throws Exception { Map<String,
