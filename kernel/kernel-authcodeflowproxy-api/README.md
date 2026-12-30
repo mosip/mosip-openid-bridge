@@ -39,6 +39,12 @@ mosip.iam.authorization_endpoint=${mosip.iam.base-url}/auth/realms/{realmId}/pro
 mosip.iam.token_endpoint=${mosip.iam.base-url}/auth/realms/{realmId}/protocol/openid-connect/token
 ```
 
+### Logout with Keycloak 18 and later
+
+- Add the URLs that users return to after logout to **Valid post logout redirect URIs** of the module's client.
+- The ID token is sent as `id_token_hint` if its cookie is present. The login sets this cookie when `auth.validate.id-token=true`, and `mosip.iam.module.login_flow.scope` must include `openid`.
+- Without the ID token, `client_id` is sent and Keycloak asks the user to confirm the logout.
+
 ### Bean Scanning
 
 Add the following package to scan for beans:

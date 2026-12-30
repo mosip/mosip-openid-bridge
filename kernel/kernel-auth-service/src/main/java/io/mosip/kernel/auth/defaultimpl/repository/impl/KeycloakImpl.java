@@ -674,6 +674,21 @@ public class KeycloakImpl implements DataStore {
 	}
 
 	/**
+	 * Ends a user session through the admin API.
+	 *
+	 * @param realmId   realm of the session
+	 * @param sessionId id of the session
+	 */
+	public void logoutSession(String realmId, String sessionId) {
+		Map<String, String> pathParams = new HashMap<>();
+		pathParams.put(AuthConstant.REALM_ID, realmId);
+		pathParams.put("sessionId", sessionId);
+		String url = UriComponentsBuilder.fromUriString(keycloakBaseUrl + "/sessions/{sessionId}")
+				.buildAndExpand(pathParams).toUriString();
+		callKeycloakService(url, HttpMethod.DELETE, null);
+	}
+
+	/**
 	 * Map users to user detail dto.
 	 *
 	 * @param node        the node

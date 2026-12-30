@@ -105,10 +105,6 @@ public class AuthServiceImpl implements AuthService {
 
 	private static final String CLIENTID_AND_TOKEN_COMBINATION_HAD_BEEN_VALIDATED_SUCCESSFULLY = "Clientid and Token combination had been validated successfully";
 
-	private static final String LOG_OUT_FAILED = "log out failed";
-
-	private static final String FAILED = "Failed";
-
 	private static final String SUCCESS = "Success";
 
 	private static final String SUCCESSFULLY_LOGGED_OUT = "successfully loggedout";
@@ -517,7 +513,6 @@ public class AuthServiceImpl implements AuthService {
 
 	@Override
 	public MosipUserDto valdiateToken(String token) {
-		Map<String, String> pathparams = new HashMap<>();
 		if (EmptyCheckUtils.isNullEmpty(token)) {
 			throw new AuthenticationServiceException(AuthErrorCode.INVALID_TOKEN.getErrorMessage());
 		}
@@ -526,8 +521,20 @@ public class AuthServiceImpl implements AuthService {
 		String issuer = decodedJWT.getClaim("iss").asString();
 		String realm = issuer.substring(issuer.lastIndexOf("/") + 1);
 
-		ResponseEntity<String> response = null;
 		MosipUserDto mosipUserDto = null;
+		ResponseEntity<String> response = getUserInfo(token, realm);
+
+		if (response.getStatusCode().is2xxSuccessful()) {
+			mosipUserDto = getClaims(decodedJWT, token);
+			LOGGER.info("Response received for user id " + mosipUserDto.getUserId() + " is "
+					+ response.getStatusCode().toString());
+		}
+		return mosipUserDto;
+
+	}
+
+	private ResponseEntity<String> getUserInfo(String token, String realm) {
+		Map<String, String> pathparams = new HashMap<>();
 		StringBuilder urlBuilder = new StringBuilder().append(keycloakBaseURL).append("/auth/realms/").append(realm)
 				.append("/protocol/openid-connect/userinfo");
 		UriComponentsBuilder uriComponentsBuilder = UriComponentsBuilder.fromUriString(urlBuilder.toString());
@@ -540,10 +547,10 @@ public class AuthServiceImpl implements AuthService {
 
 		HttpEntity<String> httpRequest = new HttpEntity<>(headers);
 		try {
-			response = authRestTemplate.exchange(uriComponentsBuilder.buildAndExpand(pathparams).toUriString(),
+			return authRestTemplate.exchange(uriComponentsBuilder.buildAndExpand(pathparams).toUriString(),
 					HttpMethod.GET, httpRequest, String.class);
 		} catch (HttpClientErrorException | HttpServerErrorException e) {
-			LOGGER.error("Token validation failed for accessToken {}", accessToken);
+			LOGGER.error("Token validation failed with status {}", e.getStatusCode());
 			KeycloakErrorResponseDto keycloakErrorResponseDto = parseKeyClockErrorResponse(e);
 			if (e.getStatusCode() == HttpStatus.UNAUTHORIZED) {
 				throw new AuthenticationServiceException(AuthErrorCode.INVALID_TOKEN.getErrorMessage()
@@ -556,14 +563,6 @@ public class AuthServiceImpl implements AuthService {
 						AuthErrorCode.REST_EXCEPTION.getErrorMessage() + " " + e.getResponseBodyAsString());
 			}
 		}
-
-		if (response.getStatusCode().is2xxSuccessful()) {
-			mosipUserDto = getClaims(decodedJWT, token);
-			LOGGER.info("Response received for user id " + mosipUserDto.getUserId() + " is "
-					+ response.getStatusCode().toString());
-		}
-		return mosipUserDto;
-
 	}
 
 	// Logger logger = LoggerFactory.getLogger(this.getClass().getName());
@@ -578,34 +577,31 @@ public class AuthServiceImpl implements AuthService {
 		if (EmptyCheckUtils.isNullEmpty(token)) {
 			throw new AuthenticationServiceException(AuthErrorCode.INVALID_TOKEN.getErrorMessage());
 		}
-		Map<String, String> pathparams = new HashMap<>();
-		String issuer = tokenValidator.getissuer(token);
-		ResponseEntity<String> response = null;
+		String realm = tokenValidator.getKeycloakRealm(token);
+		String sessionId = getSessionId(token);
+		if (!isUrlSafeId(realm) || !isUrlSafeId(sessionId)) {
+			throw new AuthManagerException(AuthErrorCode.INVALID_TOKEN.getErrorCode(),
+					AuthErrorCode.INVALID_TOKEN.getErrorMessage());
+		}
+		// The token has only been decoded so far. Keycloak must accept it before its session is ended.
+		getUserInfo(token, realm);
+		keycloakImpl.logoutSession(realm, sessionId);
+
 		AuthResponseDto authResponseDto = new AuthResponseDto();
-		StringBuilder urlBuilder = new StringBuilder().append(issuer).append("/protocol/openid-connect/logout");
-		UriComponentsBuilder uriComponentsBuilder = UriComponentsBuilder.fromUriString(urlBuilder.toString())
-				.queryParam(KeycloakConstants.ID_TOKEN_HINT, token);
-
-		LOGGER.info("logout user {} uri: {}", token, uriComponentsBuilder.toUriString());
-		try {
-			response = authRestTemplate.getForEntity(uriComponentsBuilder.buildAndExpand(pathparams).toUriString(),
-					String.class);
-
-		} catch (HttpClientErrorException | HttpServerErrorException e) {
-			LOGGER.error("error occcur in logout : {}", e.getResponseBodyAsString());
-			throw new AuthManagerException(AuthErrorCode.REST_EXCEPTION.getErrorCode(),
-					AuthErrorCode.REST_EXCEPTION.getErrorMessage() + e.getResponseBodyAsString());
-		}
-
-		if (response.getStatusCode().is2xxSuccessful()) {
-			authResponseDto.setMessage(SUCCESSFULLY_LOGGED_OUT);
-			authResponseDto.setStatus(SUCCESS);
-		} else {
-			authResponseDto.setMessage(LOG_OUT_FAILED);
-			authResponseDto.setStatus(FAILED);
-		}
-		LOGGER.info("logout status {} for token {}", authResponseDto.getStatus(), token);
+		authResponseDto.setMessage(SUCCESSFULLY_LOGGED_OUT);
+		authResponseDto.setStatus(SUCCESS);
 		return authResponseDto;
+	}
+
+	private String getSessionId(String token) {
+		DecodedJWT decodedJWT = JWT.decode(token);
+		String sessionId = decodedJWT.getClaim("sid").asString();
+		// Older Keycloak versions send only session_state
+		return sessionId != null ? sessionId : decodedJWT.getClaim("session_state").asString();
+	}
+
+	private boolean isUrlSafeId(String value) {
+		return value != null && value.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*");
 	}
 
 	private MosipUserDto getClaims(DecodedJWT decodedJWT, String cookie) {
